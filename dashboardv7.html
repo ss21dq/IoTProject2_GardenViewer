@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini Project 1 — hijaugrid</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.3.4/mqtt.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Mulish:ital,wght@0,400;0,600;0,700;0,800;1,400&display=swap" rel="stylesheet">
+<style>
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: local('JetBrains Mono');
+}
+
+:root {
+  --bg:        #263229;   /* darkest — page background */
+  --bg-card:   #46614F;   /* lighter — data boxes sit above the background */
+  --bg-raised: #3A4F40;   /* buttons / inputs, between bg and bg-card */
+  --line:      rgba(255,255,255,0.12);
+
+  --sage:      #2E4136;   /* light accent — live/ok indicators */
+  --sage-dim:  #9FC4AE;   /* darker accent — sparkline strokes on card panels */
+  --amber:     #D9A468;
+  --amber-dim: #7C5F38;
+  --teal:      #C4D6CC;   /* muted light neutral, used for neutral status text */
+
+  --text:      #FFFFFF;
+  --text-dim:  rgba(255,255,255,0.72);
+  --text-faint:rgba(255,255,255,0.48);
+  --red:       #D98077;
+
+  --mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+  --sans: 'Mulish', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+.ctrl-btn {
+  flex: 1;
+  padding: 8px 0;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-raised);
+  color: var(--text-dim);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ctrl-btn:hover {
+  border-color: var(--amber-dim);
+  color: var(--text);
+}
+
+.ctrl-btn.active {
+  background: var(--amber-dim);
+  border-color: var(--amber);
+  color: var(--text);
+}
+
+.color-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.color-row input[type="color"] {
+  width: 44px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  cursor: pointer;
+}
+
+.color-row label {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--sage);
+  color: var(--text);
+  font-family: var(--sans);
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+
+link { display: none; }
+
+.wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px 24px 80px;
+}
+
+/* ── Header / connection strip ────────────────────────── */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding-bottom: 22px;
+  margin-bottom: 26px;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.brand .eyebrow {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+
+.brand h1 {
+  font-family: var(--sans);
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  margin: 0;
+  color: var(--text);
+}
+
+.conn-strip {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.conn-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.dot.live {
+  background: var(--sage);
+  box-shadow: 0 0 0 0 rgba(159,196,174,0.6);
+  animation: pulse-dot 2s ease-out infinite;
+}
+
+.dot.down { background: var(--red); }
+.dot.connecting { background: var(--amber); animation: pulse-dot 1s ease-out infinite; }
+
+@keyframes pulse-dot {
+  0%   { box-shadow: 0 0 0 0 rgba(159,196,174,0.55); }
+  70%  { box-shadow: 0 0 0 7px rgba(159,196,174,0); }
+  100% { box-shadow: 0 0 0 0 rgba(159,196,174,0); }
+}
+
+.conn-item .val { color: var(--text); }
+
+/* ── Grid ──────────────────────────────────────────────── */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+@media (max-width: 900px) {
+  .grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 600px) {
+  .grid { grid-template-columns: 1fr; }
+}
+
+.card {
+  background: var(--bg-card);
+  border: none;
+  border-radius: 26px;
+  padding: 22px 22px 20px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.12);
+  transition: opacity 0.3s ease, box-shadow 0.3s ease;
+}
+
+.card.stale {
+  opacity: 0.55;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.card-label {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.card-sub {
+  font-size: 11px;
+  color: var(--text-faint);
+  margin-top: 2px;
+}
+
+.status-pill {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 100px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+
+.status-pill.ok      { color: var(--sage); }
+.status-pill.warn     { color: var(--amber); }
+.status-pill.alert    { color: var(--red); }
+.status-pill.neutral  { color: var(--teal); }
+
+.reading {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.reading .num {
+  font-family: var(--mono);
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.reading .unit {
+  font-family: var(--mono);
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+.reading2 {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--text-dim);
+  margin-top: 4px;
+}
+
+.reading2 .num2 { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* sparkline baseline pulse — the signature element */
+.baseline {
+  margin-top: 14px;
+  height: 26px;
+  position: relative;
+}
+
+.baseline svg { width: 100%; height: 100%; overflow: visible; }
+
+.baseline path.spark {
+  fill: none;
+  stroke: var(--sage-dim);
+  stroke-width: 1.5;
+  transition: d 0.4s ease;
+}
+
+.baseline .blip {
+  fill: var(--sage);
+  r: 2.5;
+  opacity: 0;
+}
+
+.blip-fire {
+  animation: blip-pulse 0.6s ease-out;
+}
+
+@keyframes blip-pulse {
+  0%   { opacity: 0; r: 2.5; }
+  30%  { opacity: 1; r: 4.5; }
+  100% { opacity: 0; r: 2.5; }
+}
+
+/* PIR special state */
+.card.motion-active {
+  box-shadow: 0 0 0 2px var(--amber-dim), 0 6px 18px rgba(0,0,0,0.12);
+}
+.card.motion-active .reading .num { color: var(--amber); }
+
+/* footer bar */
+.footbar {
+  margin-top: 40px;
+  border-top: 1px solid var(--line);
+  padding: 18px 24px;
+}
+
+.footbar-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.footbar .brand-mark {
+  font-family: var(--sans);
+  font-weight: 800;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.footbar .meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* ── AI camera detection card ─────────────────────────── */
+
+.section-title {
+  grid-column: 1 / -1;
+  font-family: var(--sans);
+  font-weight: 800;
+  font-size: 30px;
+  color: var(--text);
+  text-align: center;
+  margin: 12px 0 2px;
+}
+
+.card-ai {
+  grid-column: 1 / -1;
+  transition: box-shadow 0.3s ease, background 0.3s ease;
+}
+
+.card-ai.intruder-alert {
+  box-shadow: 0 0 0 2px var(--red), 0 6px 18px rgba(0,0,0,0.12);
+}
+
+.card-ai.intruder-alert .card-label,
+.card-ai.intruder-alert .card-sub {
+  color: var(--red);
+}
+
+.ai-body {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.ai-canvas-wrap {
+  position: relative;
+  width: 240px;
+  height: 240px;
+  background: var(--bg-raised);
+  border-radius: 14px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+#ai-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.ai-no-image {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.ai-classes-text {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+}
+
+.ai-class-line {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  font-family: var(--mono);
+}
+
+.ai-class-line .name {
+  width: 72px;
+  flex-shrink: 0;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.ai-class-line .pct {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-side-controls {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.ai-side-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.ai-side-controls .ctrl-btn {
+  width: auto;
+  padding: 8px 18px;
+  white-space: nowrap;
+}
+
+.ai-alert-text {
+  color: var(--red);
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="brand">
+      <span class="eyebrow">Mini Project 1 —</span>
+      <h1>hijaugrid</h1>
+    </div>
+    <div class="conn-strip">
+      <div class="conn-item">
+        <span class="dot connecting" id="conn-dot"></span>
+        <span id="conn-text">Connecting…</span>
+      </div>
+      <div class="conn-item">
+        <span>last reading</span>
+        <span class="val" id="last-seen">—</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid" id="grid">
+
+    <!-- Temperature / Humidity -->
+    <div class="card" id="card-temp">
+      <div class="card-head">
+        <div>
+          <div class="card-label">Temperature</div>
+          <div class="card-sub">DHT22 · GPIO 4</div>
+        </div>
+        <div class="status-pill neutral" id="temp-pill">—</div>
+      </div>
+      <div class="reading">
+        <span class="num" id="temp-val">––</span>
+        <span class="unit">°C</span>
+      </div>
+      <div class="reading2"><span class="num2" id="hum-val">––</span> % humidity</div>
+      <div class="baseline"><svg viewBox="0 0 200 26" id="spark-temp"><path class="spark" d="" /><circle class="blip" cx="196" cy="13"/></svg></div>
+    </div>
+
+    <!-- CO2 -->
+    <div class="card" id="card-mq135">
+      <div class="card-head">
+        <div>
+          <div class="card-label">CO2 Level</div>
+          <div class="card-sub">MQ135 · GPIO 34</div>
+        </div>
+        <div class="status-pill neutral" id="mq135-pill">—</div>
+      </div>
+      <div class="reading">
+        <span class="num" id="mq135-val">––</span>
+        <span class="unit">ppm</span>
+      </div>
+      <div class="reading2"><span class="num2" id="mq135-rs">––</span> kΩ Rs</div>
+      <div class="baseline"><svg viewBox="0 0 200 26" id="spark-mq135"><path class="spark" d="" /><circle class="blip" cx="196" cy="13"/></svg></div>
+    </div>
+
+    <!-- PIR Motion -->
+    <div class="card" id="card-pir">
+      <div class="card-head">
+        <div>
+          <div class="card-label">Motion</div>
+          <div class="card-sub">PIR · GPIO 27</div>
+        </div>
+        <div class="status-pill neutral" id="pir-pill">—</div>
+      </div>
+      <div class="reading">
+        <span class="num" id="pir-val" style="font-size: 26px;">CLEAR</span>
+      </div>
+      <div class="reading2">&nbsp;</div>
+      <div class="baseline"><svg viewBox="0 0 200 26" id="spark-pir"><path class="spark" d="" /><circle class="blip" cx="196" cy="13"/></svg></div>
+    </div>
+
+    <!-- LDR Light -->
+    <div class="card" id="card-ldr">
+      <div class="card-head">
+        <div>
+          <div class="card-label">Light Level</div>
+          <div class="card-sub">LDR · GPIO 35</div>
+        </div>
+        <div class="status-pill neutral" id="ldr-pill">—</div>
+      </div>
+      <div class="reading">
+        <span class="num" id="ldr-val">––</span>
+        <span class="unit">%</span>
+      </div>
+      <div class="reading2"><span class="num2" id="ldr-volt">––</span> V</div>
+      <div class="baseline"><svg viewBox="0 0 200 26" id="spark-ldr"><path class="spark" d="" /><circle class="blip" cx="196" cy="13"/></svg></div>
+    </div>
+
+    <!-- Rain -->
+    <div class="card" id="card-rain">
+      <div class="card-head">
+        <div>
+          <div class="card-label">Rain / Water</div>
+          <div class="card-sub">Rain sensor · GPIO 32</div>
+        </div>
+        <div class="status-pill neutral" id="rain-pill">—</div>
+      </div>
+      <div class="reading">
+        <span class="num" id="rain-val">––</span>
+        <span class="unit">%</span>
+      </div>
+      <div class="reading2"><span class="num2" id="rain-volt">––</span> V</div>
+      <div class="baseline"><svg viewBox="0 0 200 26" id="spark-rain"><path class="spark" d="" /><circle class="blip" cx="196" cy="13"/></svg></div>
+    </div>
+
+    <!-- Soil Moisture -->
+    <div class="card" id="card-soil">
+      <div class="card-head">
+        <div>
+          <div class="card-label">Soil Moisture</div>
+          <div class="card-sub">Soil sensor · GPIO 33</div>
+        </div>
+        <div class="status-pill neutral" id="soil-pill">—</div>
+      </div>
+      <div class="reading">
+        <span class="num" id="soil-val">––</span>
+        <span class="unit">%</span>
+      </div>
+      <div class="reading2"><span class="num2" id="soil-volt">––</span> V</div>
+      <div class="baseline"><svg viewBox="0 0 200 26" id="spark-soil"><path class="spark" d="" /><circle class="blip" cx="196" cy="13"/></svg></div>
+    </div>
+
+    <!-- LED Strip control -->
+    <div class="card" id="card-led">
+      <div class="card-head">
+        <div>
+          <div class="card-label">Garden Light</div>
+          <div class="card-sub">WS2812B/WS2815 · GPIO 4</div>
+        </div>
+        <div class="status-pill neutral" id="led-pill">AUTO</div>
+      </div>
+      <div class="reading2" style="margin-top: 4px;">&nbsp;</div>
+      <div class="ctrl-buttons" style="display:flex; gap:8px; margin-top:10px;">
+        <button class="ctrl-btn" data-group="led" data-cmd="auto" id="btn-led-auto">Auto</button>
+        <button class="ctrl-btn" data-group="led" data-cmd="on"   id="btn-led-on">On</button>
+        <button class="ctrl-btn" data-group="led" data-cmd="off"  id="btn-led-off">Off</button>
+      </div>
+      <div class="color-row">
+        <label for="led-color-picker">Color</label>
+        <input type="color" id="led-color-picker" value="#ffb45a">
+      </div>
+    </div>
+
+    <!-- Sprinkler control -->
+    <div class="card" id="card-sprinkler">
+      <div class="card-head">
+        <div>
+          <div class="card-label">Sprinkler</div>
+          <div class="card-sub">Servo 1 · GPIO 18</div>
+        </div>
+        <div class="status-pill neutral" id="sprinkler-pill">AUTO</div>
+      </div>
+      <div class="reading2" style="margin-top: 4px;">&nbsp;</div>
+      <div class="ctrl-buttons" style="display:flex; gap:8px; margin-top:10px;">
+        <button class="ctrl-btn" data-group="sprinkler" data-cmd="auto" id="btn-sprinkler-auto">Auto</button>
+        <button class="ctrl-btn" data-group="sprinkler" data-cmd="on"   id="btn-sprinkler-on">On</button>
+        <button class="ctrl-btn" data-group="sprinkler" data-cmd="off"  id="btn-sprinkler-off">Off</button>
+      </div>
+    </div>
+
+    <!-- Fan control -->
+    <div class="card" id="card-fan">
+      <div class="card-head">
+        <div>
+          <div class="card-label">Fan</div>
+          <div class="card-sub">Servo 2 · GPIO 19</div>
+        </div>
+        <div class="status-pill neutral" id="fan-pill">AUTO</div>
+      </div>
+      <div class="reading2" style="margin-top: 4px;">&nbsp;</div>
+      <div class="ctrl-buttons" style="display:flex; gap:8px; margin-top:10px;">
+        <button class="ctrl-btn" data-group="fan" data-cmd="auto" id="btn-fan-auto">Auto</button>
+        <button class="ctrl-btn" data-group="fan" data-cmd="on"   id="btn-fan-on">On</button>
+        <button class="ctrl-btn" data-group="fan" data-cmd="off"  id="btn-fan-off">Off</button>
+      </div>
+    </div>
+
+    <!-- GardenViewer AI Camera Detection -->
+    <div class="section-title">GardenViewer</div>
+    <div class="card card-ai" id="card-ai">
+      <div class="card-head">
+        <div>
+          <div class="card-label">AI Camera Detection</div>
+          <div class="card-sub">XIAO ESP32S3 Sense · SenseCraft AI</div>
+        </div>
+        <div class="status-pill neutral" id="ai-pill">—</div>
+      </div>
+
+      <div class="ai-body">
+        <div class="ai-canvas-wrap">
+          <canvas id="ai-canvas" width="240" height="240"></canvas>
+          <div class="ai-no-image" id="ai-no-image">No image received</div>
+        </div>
+        <div class="ai-classes-text" id="ai-classes-text">
+          <div class="ai-class-line"><span class="name">Bee</span><span class="pct" id="ai-pct-bee">0%</span></div>
+          <div class="ai-class-line"><span class="name">Bird</span><span class="pct" id="ai-pct-bird">0%</span></div>
+          <div class="ai-class-line"><span class="name">Butterfly</span><span class="pct" id="ai-pct-butterfly">0%</span></div>
+          <div class="ai-class-line"><span class="name">Man</span><span class="pct" id="ai-pct-man">0%</span></div>
+          <div class="ai-class-line"><span class="name">Woman</span><span class="pct" id="ai-pct-woman">0%</span></div>
+        </div>
+        <div class="ai-side-controls">
+          <div class="ai-side-buttons">
+            <button class="ctrl-btn" id="btn-intruder">Intruder Detection: OFF</button>
+            <button class="ctrl-btn" id="btn-nightvision">Night Vision: OFF</button>
+          </div>
+          <div class="ai-alert-text" id="ai-alert" style="display:none;">⚠ INTRUDER ALERT</div>
+        </div>
+      </div>
+
+      <div class="reading2" style="margin-top: 12px;">last detection · <span class="num2" id="ai-last">—</span></div>
+    </div>
+
+  </div>
+
+</div>
+
+<div class="footbar">
+  <div class="footbar-inner">
+    <span class="brand-mark">Smart Green House Dashboard   System</span>
+    <span class="meta">·&nbsp; <span id="msg-count">0 messages received</span></span>
+  </div>
+</div>
+
+<script>
+(function() {
+
+  // ── MQTT connection config ──────────────────────────────
+  // Browsers need MQTT-over-WebSockets. Trying common variations on
+  // port 9001 since the bare ws://...:9001 endpoint is failing.
+  const MQTT_TOPIC = "sadiq_iotproject1";
+  const MQTT_LED_TOPIC = "sadiq_iotproject1_led";               // "on"/"off"/"auto"
+  const MQTT_LED_COLOR_TOPIC = "sadiq_iotproject1_led_color";   // hex "#rrggbb"
+  const MQTT_SPRINKLER_TOPIC = "sadiq_iotproject1_sprinkler";   // "on"/"off"/"auto"
+  const MQTT_FAN_TOPIC = "sadiq_iotproject1_fan";               // "on"/"off"/"auto"
+  const MQTT_AI_TOPIC = "sscma/v0/gardenviewer/tx";              // SenseCraft AI inference results
+
+  const FALLBACK_URLS = [
+    "ws://mqtt.chiambucket.com:9001",
+    "ws://mqtt.chiambucket.com:9001/mqtt",
+    "ws://mqtt.chiambucket.com:9001/ws",
+    "wss://mqtt.chiambucket.com:9001",
+    "wss://mqtt.chiambucket.com:9001/mqtt"
+  ];
+
+  const HISTORY_LEN = 24;
+  const STALE_AFTER_MS = 20000;
+
+  const history = {
+    temp: [], mq135: [], pir: [], ldr: [], rain: [], soil: []
+  };
+
+  let msgCount = 0;
+  let lastSeenMs = null;
+  let client = null;
+  let urlIndex = 0;
+
+  // Per-control mode state — mirrors the button UI for each group
+  const modes = { led: 'auto', sprinkler: 'auto', fan: 'auto' };
+  const groupTopics = {
+    led: MQTT_LED_TOPIC,
+    sprinkler: MQTT_SPRINKLER_TOPIC,
+    fan: MQTT_FAN_TOPIC,
+  };
+
+  const connDot = document.getElementById('conn-dot');
+  const connText = document.getElementById('conn-text');
+  const lastSeenEl = document.getElementById('last-seen');
+  const msgCountEl = document.getElementById('msg-count');
+
+  const AI_CLASSES = ['bee', 'bird', 'butterfly', 'man', 'woman'];
+  const INTRUDER_THRESHOLD = 80; // percent
+  const aiPillEl = document.getElementById('ai-pill');
+  const aiLastEl = document.getElementById('ai-last');
+  const aiAlertEl = document.getElementById('ai-alert');
+  const aiCardEl = document.getElementById('card-ai');
+  const btnIntruder = document.getElementById('btn-intruder');
+  const btnNightVision = document.getElementById('btn-nightvision');
+  const aiCanvas = document.getElementById('ai-canvas');
+  const aiCtx = aiCanvas.getContext('2d');
+  const aiNoImageEl = document.getElementById('ai-no-image');
+
+  let intruderDetectionOn = false;
+  let nightVisionOn = false;
+  let lastClassPercents = {}; // re-evaluated on toggle too, not just new data
+
+  function setConn(state, label) {
+    connDot.className = 'dot ' + state;
+    connText.textContent = label;
+  }
+
+  // ── Control buttons: LED, sprinkler, fan (all auto/on/off) ──
+  const pillEls = {
+    led: document.getElementById('led-pill'),
+    sprinkler: document.getElementById('sprinkler-pill'),
+    fan: document.getElementById('fan-pill'),
+  };
+  const ctrlButtons = document.querySelectorAll('.ctrl-btn');
+
+  function setModeUi(group, mode) {
+    modes[group] = mode;
+    document.querySelectorAll(`.ctrl-btn[data-group="${group}"]`).forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.cmd === mode);
+    });
+    pillEls[group].textContent = mode.toUpperCase();
+  }
+
+  ctrlButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const group = btn.dataset.group;
+      const cmd = btn.dataset.cmd;
+      setModeUi(group, cmd);
+      if (client && client.connected) {
+        client.publish(groupTopics[group], cmd, { qos: 0, retain: true });
+      } else {
+        console.warn('Not connected — command not sent:', group, cmd);
+      }
+    });
+  });
+
+  ['led', 'sprinkler', 'fan'].forEach(group => setModeUi(group, 'auto'));
+
+  // ── LED color picker ─────────────────────────────────────
+  const colorPicker = document.getElementById('led-color-picker');
+  colorPicker.addEventListener('input', () => {
+    const hex = colorPicker.value;   // e.g. "#ffb45a"
+    if (client && client.connected) {
+      client.publish(MQTT_LED_COLOR_TOPIC, hex, { qos: 0, retain: true });
+    } else {
+      console.warn('Not connected — color not sent:', hex);
+    }
+  });
+
+  function tryConnect() {
+    const url = FALLBACK_URLS[urlIndex % FALLBACK_URLS.length];
+    setConn('connecting', 'Connecting (' + url + ')…');
+
+    client = mqtt.connect(url, {
+      clientId: 'dashboard-' + Math.random().toString(16).slice(2, 10),
+      reconnectPeriod: 0,   // we handle retry/fallback manually
+      connectTimeout: 6000,
+    });
+
+    client.on('connect', () => {
+      setConn('live', 'Live · ' + url);
+      client.subscribe([MQTT_TOPIC, MQTT_AI_TOPIC], (err) => {
+        if (err) console.error('Subscribe error:', err);
+      });
+      // Re-send current mode/color on (re)connect so a dropped connection
+      // doesn't silently desync the hardware from the dashboard's state.
+      client.publish(groupTopics.led, modes.led, { qos: 0, retain: true });
+      client.publish(groupTopics.sprinkler, modes.sprinkler, { qos: 0, retain: true });
+      client.publish(groupTopics.fan, modes.fan, { qos: 0, retain: true });
+      client.publish(MQTT_LED_COLOR_TOPIC, colorPicker.value, { qos: 0, retain: true });
+    });
+
+    client.on('message', (topic, message) => {
+      if (topic === MQTT_AI_TOPIC) {
+        handleAIData(message.toString());
+        return;
+      }
+      try {
+        const data = JSON.parse(message.toString());
+        handleData(data);
+      } catch (e) {
+        console.error('Bad payload:', e);
+      }
+    });
+
+    client.on('error', (err) => {
+      console.error('MQTT error:', err);
+    });
+
+    client.on('close', () => {
+      setConn('down', 'Disconnected — retrying…');
+      client && client.end(true);
+      urlIndex++;
+      setTimeout(tryConnect, 3000);
+    });
+  }
+
+  tryConnect();
+
+  // ── Render helpers ───────────────────────────────────────
+
+  function fmtTime(ms) {
+    const d = new Date();
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  function pushHistory(key, value) {
+    const arr = history[key];
+    arr.push(value);
+    if (arr.length > HISTORY_LEN) arr.shift();
+    return arr;
+  }
+
+  function drawSpark(id, arr, blipId) {
+    const svg = document.getElementById(id);
+    if (!svg || arr.length < 2) return;
+    const path = svg.querySelector('path.spark');
+    const min = Math.min(...arr);
+    const max = Math.max(...arr);
+    const range = (max - min) || 1;
+    const w = 200, h = 26, pad = 3;
+    const step = (w - 8) / (HISTORY_LEN - 1);
+    const startX = 4 + (HISTORY_LEN - arr.length) * step;
+
+    let d = '';
+    arr.forEach((v, i) => {
+      const x = startX + i * step;
+      const norm = (v - min) / range;
+      const y = h - pad - norm * (h - pad * 2);
+      d += (i === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1) + ' ';
+    });
+    path.setAttribute('d', d.trim());
+
+    // fire the blip animation at the latest point
+    const blip = svg.querySelector('circle.blip');
+    if (blip) {
+      const lastX = startX + (arr.length - 1) * step;
+      const lastNorm = (arr[arr.length - 1] - min) / range;
+      const lastY = h - pad - lastNorm * (h - pad * 2);
+      blip.setAttribute('cx', lastX.toFixed(1));
+      blip.setAttribute('cy', lastY.toFixed(1));
+      blip.classList.remove('blip-fire');
+      void blip.getBBox();
+      blip.classList.add('blip-fire');
+    }
+  }
+
+  function setPill(id, text, cls) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'status-pill ' + cls;
+  }
+
+  function pillForLevel(value, lowMax, midMax, lowCls, midCls, highCls) {
+    if (value < lowMax) return lowCls;
+    if (value < midMax) return midCls;
+    return highCls;
+  }
+
+  // ── Apply incoming payload to the UI ────────────────────
+
+  function handleData(d) {
+    msgCount++;
+    msgCountEl.textContent = msgCount + ' message' + (msgCount === 1 ? '' : 's') + ' received';
+    lastSeenMs = Date.now();
+    lastSeenEl.textContent = fmtTime(lastSeenMs);
+
+    document.querySelectorAll('.card').forEach(c => c.classList.remove('stale'));
+
+    // DHT22
+    if (d.dht22 && d.dht22.ok) {
+      document.getElementById('temp-val').textContent = d.dht22.temperature_c.toFixed(1);
+      document.getElementById('hum-val').textContent = d.dht22.humidity_pct.toFixed(0);
+      pushHistory('temp', d.dht22.temperature_c);
+      drawSpark('spark-temp', history.temp);
+      const cls = d.dht22.temperature_c >= 30 ? 'warn' : (d.dht22.temperature_c <= 10 ? 'warn' : 'ok');
+      setPill('temp-pill', d.dht22.temperature_c >= 30 ? 'WARM' : (d.dht22.temperature_c <= 10 ? 'COOL' : 'NORMAL'), cls);
+    } else if (d.dht22) {
+      setPill('temp-pill', 'ERROR', 'alert');
+    }
+
+    // MQ135 — CO2
+    if (d.mq135 && d.mq135.co2_ppm !== undefined) {
+      document.getElementById('mq135-val').textContent = d.mq135.co2_ppm;
+      document.getElementById('mq135-rs').textContent = d.mq135.rs_kohm;
+      pushHistory('mq135', d.mq135.co2_ppm);
+      drawSpark('spark-mq135', history.mq135);
+      setPill('mq135-pill', d.mq135.air_quality,
+              d.mq135.air_quality === 'GOOD' ? 'ok' :
+              d.mq135.air_quality === 'MODERATE' ? 'warn' : 'alert');
+    }
+
+    // PIR
+    if (d.pir) {
+      const motion = d.pir.motion_detected;
+      document.getElementById('pir-val').textContent = motion ? 'MOTION' : 'CLEAR';
+      pushHistory('pir', motion ? 1 : 0);
+      drawSpark('spark-pir', history.pir);
+      setPill('pir-pill', motion ? 'DETECTED' : 'IDLE', motion ? 'warn' : 'ok');
+      document.getElementById('card-pir').classList.toggle('motion-active', motion);
+    }
+
+    // LDR
+    if (d.ldr && d.ldr.light_pct !== undefined) {
+      document.getElementById('ldr-val').textContent = d.ldr.light_pct.toFixed(0);
+      document.getElementById('ldr-volt').textContent = d.ldr.voltage_v.toFixed(2);
+      pushHistory('ldr', d.ldr.light_pct);
+      drawSpark('spark-ldr', history.ldr);
+      setPill('ldr-pill', d.ldr.level, d.ldr.level === 'DARK' ? 'neutral' : (d.ldr.level === 'BRIGHT' ? 'ok' : 'warn'));
+    }
+
+    // Rain
+    if (d.rain && d.rain.wetness_pct !== undefined) {
+      document.getElementById('rain-val').textContent = d.rain.wetness_pct.toFixed(0);
+      document.getElementById('rain-volt').textContent = d.rain.voltage_v.toFixed(2);
+      pushHistory('rain', d.rain.wetness_pct);
+      drawSpark('spark-rain', history.rain);
+      setPill('rain-pill', d.rain.state, d.rain.state === 'RAIN' ? 'alert' : (d.rain.state === 'DAMP' ? 'warn' : 'ok'));
+    }
+
+    // Soil
+    if (d.soil_moisture && d.soil_moisture.moisture_pct !== undefined) {
+      document.getElementById('soil-val').textContent = d.soil_moisture.moisture_pct.toFixed(0);
+      document.getElementById('soil-volt').textContent = d.soil_moisture.voltage_v.toFixed(2);
+      pushHistory('soil', d.soil_moisture.moisture_pct);
+      drawSpark('spark-soil', history.soil);
+      setPill('soil-pill', d.soil_moisture.condition, d.soil_moisture.condition === 'DRY' ? 'warn' : 'ok');
+    }
+  }
+
+  // ── AI camera detection (SenseCraft / SSCMA payload) ─────
+  // SSCMA-Micro's raw classification output (per Seeed's own firmware docs)
+  // is an array of [score, target_index] pairs, e.g. "classes":[[100,1]] —
+  // NOT named keys like {"bee":"0%"}. That named-key form is how the
+  // SenseCraft website UI displays results, not what's on the wire.
+  //
+  // ASSUMPTION: target_index -> class name mapping below is alphabetical
+  // (0=bee,1=bird,2=butterfly,3=man,4=woman). This MUST match the class
+  // order you defined when training on SenseCraft — verify on your
+  // training page and fix CLASS_LABELS below if the order differs.
+  const CLASS_LABELS = ['bee', 'bird', 'butterfly', 'man', 'woman'];
+
+  function handleAIData(raw) {
+    let payload;
+    try {
+      payload = JSON.parse(raw);
+    } catch (e) {
+      console.error('Bad AI payload (outer JSON invalid):', e, raw);
+      return;
+    }
+
+    console.log('AI payload received:', payload); // leave this on while debugging — remove once confirmed stable
+
+    let data = payload.data;
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch (e) { console.error('data field looked like a string but failed to parse:', e); data = {}; }
+    }
+    data = data || {};
+
+    let classesArr = data.classes;
+    if (typeof classesArr === 'string') {
+      try { classesArr = JSON.parse(classesArr); } catch (e) { console.error('classes field looked like a string but failed to parse:', e); classesArr = []; }
+    }
+
+    lastClassPercents = {};
+    AI_CLASSES.forEach(name => { lastClassPercents[name] = 0; }); // reset every message
+
+    if (Array.isArray(classesArr) && classesArr.length && Array.isArray(classesArr[0])) {
+      // Real SSCMA shape: [[score, target_index], ...]
+      classesArr.forEach(pair => {
+        const score = pair[0];
+        const target = pair[1];
+        const label = CLASS_LABELS[target];
+        if (label && AI_CLASSES.includes(label)) {
+          const num = typeof score === 'number' ? (score <= 1 ? score * 100 : score) : parseFloat(score);
+          lastClassPercents[label] = isNaN(num) ? 0 : num;
+        }
+      });
+    } else if (Array.isArray(classesArr) && classesArr.length && typeof classesArr[0] === 'object') {
+      // Alternate shape some firmware/relays use: [{target, score}, ...]
+      classesArr.forEach(item => {
+        const label = CLASS_LABELS[item.target];
+        if (label && AI_CLASSES.includes(label)) {
+          const score = item.score;
+          const num = typeof score === 'number' ? (score <= 1 ? score * 100 : score) : parseFloat(score);
+          lastClassPercents[label] = isNaN(num) ? 0 : num;
+        }
+      });
+    } else {
+      // Fallback: named-key object {"bee":"0%", ...} — in case a relay
+      // reformats it this way, or the SenseCraft UI's shape turns out
+      // to be accurate for your firmware version after all.
+      const classesObj = (Array.isArray(classesArr) && classesArr[0]) || (classesArr && typeof classesArr === 'object' ? classesArr : {});
+      AI_CLASSES.forEach(name => {
+        let val = classesObj[name];
+        if (val === undefined) {
+          const foundKey = Object.keys(classesObj).find(k => k.toLowerCase() === name);
+          if (foundKey) val = classesObj[foundKey];
+        }
+        if (val !== undefined) {
+          const num = typeof val === 'string' ? parseFloat(val) : (val <= 1 ? val * 100 : val);
+          lastClassPercents[name] = isNaN(num) ? 0 : num;
+        }
+      });
+    }
+
+    updateAIImage(data.image || data.img || null);
+
+    aiLastEl.textContent = fmtTime(Date.now());
+    renderClassText();
+    updateAIPill();
+    evaluateIntruderAlert();
+  }
+
+  function updateAIImage(imageB64) {
+    if (!imageB64) {
+      aiNoImageEl.style.display = 'flex';
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      aiCtx.clearRect(0, 0, aiCanvas.width, aiCanvas.height);
+      aiCtx.drawImage(img, 0, 0, aiCanvas.width, aiCanvas.height);
+      aiNoImageEl.style.display = 'none';
+    };
+    img.onerror = () => {
+      console.error('AI image failed to decode — check base64 data/prefix');
+      aiNoImageEl.style.display = 'flex';
+    };
+    // Some firmware already includes the "data:image/..." prefix, some don't.
+    img.src = imageB64.startsWith('data:') ? imageB64 : 'data:image/jpeg;base64,' + imageB64;
+  }
+
+  function renderClassText() {
+    AI_CLASSES.forEach(name => {
+      const pct = lastClassPercents[name] || 0;
+      const pctEl = document.getElementById('ai-pct-' + name);
+      if (!pctEl) return;
+      pctEl.textContent = pct.toFixed(0) + '%';
+      const isPersonClass = (name === 'man' || name === 'woman');
+      pctEl.style.color = (isPersonClass && pct > INTRUDER_THRESHOLD) ? 'var(--red)' : 'var(--text)';
+    });
+  }
+
+  function updateAIPill() {
+    let topClass = null, topPct = 0;
+    AI_CLASSES.forEach(name => {
+      if (lastClassPercents[name] > topPct) {
+        topPct = lastClassPercents[name];
+        topClass = name;
+      }
+    });
+    if (topClass && topPct > 0) {
+      setPill('ai-pill', topClass.toUpperCase() + ' ' + topPct.toFixed(0) + '%', 'ok');
+    } else {
+      setPill('ai-pill', 'IDLE', 'neutral');
+    }
+  }
+
+  function evaluateIntruderAlert() {
+    const manPct = lastClassPercents.man || 0;
+    const womanPct = lastClassPercents.woman || 0;
+    const triggered = intruderDetectionOn && (manPct > INTRUDER_THRESHOLD || womanPct > INTRUDER_THRESHOLD);
+
+    aiCardEl.classList.toggle('intruder-alert', triggered);
+    aiAlertEl.style.display = triggered ? 'block' : 'none';
+  }
+
+  btnIntruder.addEventListener('click', () => {
+    intruderDetectionOn = !intruderDetectionOn;
+    btnIntruder.textContent = 'Intruder Detection: ' + (intruderDetectionOn ? 'ON' : 'OFF');
+    btnIntruder.classList.toggle('active', intruderDetectionOn);
+    evaluateIntruderAlert(); // re-check immediately against the last known reading
+  });
+
+  btnNightVision.addEventListener('click', () => {
+    nightVisionOn = !nightVisionOn;
+    btnNightVision.textContent = 'Night Vision: ' + (nightVisionOn ? 'ON' : 'OFF');
+    btnNightVision.classList.toggle('active', nightVisionOn);
+    // CSS filter applied directly to the canvas element — affects display
+    // only, not the underlying pixel data, so it doesn't need to be
+    // reapplied on every redraw.
+    aiCanvas.style.filter = nightVisionOn
+      ? 'brightness(120%) contrast(120%) saturate(200%)'
+      : 'none';
+
+    // ASSUMPTION: Night Vision ON forces the Garden Light ON (same publish
+    // path as the LED card's own On/Auto/Off buttons). Turning Night Vision
+    // back OFF does NOT change the light — flag if you want it to revert
+    // to Auto instead.
+    if (nightVisionOn) {
+      setModeUi('led', 'on');
+      if (client && client.connected) {
+        client.publish(groupTopics.led, 'on', { qos: 0, retain: true });
+      } else {
+        console.warn('Not connected — Garden Light command not sent');
+      }
+    }
+  });
+
+  // ── Staleness check ──────────────────────────────────────
+  setInterval(() => {
+    if (lastSeenMs && (Date.now() - lastSeenMs) > STALE_AFTER_MS) {
+      document.querySelectorAll('.card').forEach(c => c.classList.add('stale'));
+    }
+  }, 3000);
+
+})();
+</script>
+
+</body>
+</html>
